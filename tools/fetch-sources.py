@@ -21,8 +21,17 @@ def resolve(name, source, check_only):
     if not directory.exists():
         if check_only:
             raise SystemExit(f"missing source: {directory}")
-        subprocess.run(["git", "clone", "--depth", "1", "--branch", source["ref"],
-                        "--filter=blob:none", "--sparse", source["url"], str(directory)], check=True)
+        # Fetch the locked commit itself, not the ref that named it once: a
+        # release branch moves ahead, so cloning --branch <ref> yields whatever
+        # the branch points at today and the commit check below fails on every
+        # clean checkout. The commit is the identity the lock records.
+        directory.mkdir(parents=True)
+        subprocess.run(["git", "-C", str(directory), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(directory), "remote", "add", "origin", source["url"]], check=True)
+        subprocess.run(["git", "-C", str(directory), "fetch", "--depth", "1",
+                        "--filter=blob:none", "origin", source["commit"]], check=True)
+        subprocess.run(["git", "-C", str(directory), "checkout", "--detach", "-q", source["commit"]], check=True)
+        subprocess.run(["git", "-C", str(directory), "sparse-checkout", "init", "--cone"], check=True)
     revision = git(directory, "rev-parse", "HEAD")
     if revision != source["commit"]:
         raise SystemExit(f"{name}: expected {source['commit']}, found {revision}; preserve the existing checkout and select the locked source")
